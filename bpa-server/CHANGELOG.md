@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 - A watched static-routes file that fails to read or parse on reload keeps the installed routes. Previously the error became an empty route list, so one bad edit withdrew every static route, operator `drop` routes included.
 - An edit that only names the default priority on a static route, or drops it, no longer withdraws and re-adds the route.
+- The Kubernetes deployment enables `--upgrade-store`, matching the Compose deployment so a fresh PostgreSQL database is migrated before schema validation.
 
 ## [0.2.0]
 

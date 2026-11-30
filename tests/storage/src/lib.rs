@@ -166,13 +166,13 @@ impl Drop for PostgresTestGuard {
     }
 }
 
-/// Creates a fresh PostgreSQL database for one test.
+/// Creates an empty PostgreSQL database for a test.
 ///
 /// Reads `TEST_POSTGRES_URL` (default: `postgresql://hardy:hardy@localhost:5432`)
 /// — this should be the base URL **without** a database name. A unique database
 /// is created for each call and dropped when the returned guard is dropped.
 #[cfg(feature = "postgres")]
-pub async fn postgres_meta_setup() -> (PostgresTestGuard, Arc<dyn MetadataStorage>) {
+pub async fn postgres_database_setup() -> (PostgresTestGuard, String) {
     let base_url = var("TEST_POSTGRES_URL")
         .unwrap_or_else(|_| "postgresql://hardy:hardy@localhost:5432".to_string());
 
@@ -196,24 +196,32 @@ pub async fn postgres_meta_setup() -> (PostgresTestGuard, Arc<dyn MetadataStorag
         conn.close().await.expect("close maintenance connection");
     }
 
-    let store = Arc::new(
-        hardy_postgres_storage::PostgresStorage::builder()
-            .database_url(format!("{base_url}/{db_name}"))
-            .max_connections(core::num::NonZeroU32::new(5).unwrap())
-            .min_connections(1)
-            .connect_timeout(Duration::from_secs(10))
-            .build(true)
-            .await
-            .unwrap_or_else(|e| panic!("open test database ({base_url}/{db_name}): {e}")),
-    );
-
+    let database_url = format!("{base_url}/{db_name}");
     (
         PostgresTestGuard {
             maintenance_url: format!("{base_url}/postgres"),
             db_name,
         },
-        store,
+        database_url,
     )
+}
+
+/// Creates a PostgreSQL metadata store in a fresh test database.
+#[cfg(feature = "postgres")]
+pub async fn postgres_meta_setup() -> (PostgresTestGuard, Arc<dyn MetadataStorage>) {
+    let (guard, database_url) = postgres_database_setup().await;
+    let store = Arc::new(
+        hardy_postgres_storage::PostgresStorage::builder()
+            .database_url(&database_url)
+            .max_connections(core::num::NonZeroU32::new(5).unwrap())
+            .min_connections(1)
+            .connect_timeout(Duration::from_secs(10))
+            .build(true)
+            .await
+            .unwrap_or_else(|e| panic!("open test database ({database_url}): {e}")),
+    );
+
+    (guard, store)
 }
 
 /// The S3 tests' bucket, per-test prefix and endpoint.
