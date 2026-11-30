@@ -27,6 +27,7 @@ spec:
           args:
             - "--config"
             - "/etc/hardy/bpa/config.yaml"
+            - "--upgrade-store"
           volumeMounts:
             - name: config
               mountPath: /etc/hardy/bpa

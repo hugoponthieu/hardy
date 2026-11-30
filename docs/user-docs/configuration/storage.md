@@ -68,10 +68,7 @@ storage:
 
 ### PostgreSQL
 
-Recommended for production and multi-container deployments where the
-BPA container needs to be stateless. The database and tables are created
-automatically on first connection.
-
+Recommended for production and multi-container deployments where the BPA container needs to be stateless. Start `hardy-bpa-server` with `--upgrade-store` (`-u`) when creating or upgrading the database; this applies all pending migrations and is safe to repeat. Without that flag, startup only validates the schema and refuses a fresh database, pending migrations, checksum drift, or a schema newer than the binary.
 A duration string is a number and a unit, from nanoseconds to hours (`30s`, `10m`, `1h 30m`), or an ISO 8601 duration (`PT30S`). Days, weeks, months and years are refused.
 
 | Key | Valid Values | Default | Description |

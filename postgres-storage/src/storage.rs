@@ -54,11 +54,7 @@ impl PostgresStorage {
                 .collect();
             for migration in migrator.migrations.iter() {
                 match applied.get(&migration.version) {
-                    None => {
-                        return Err(super::Error::Migration(
-                            sqlx::migrate::MigrateError::VersionMissing(migration.version),
-                        ));
-                    }
+                    None => return Err(super::Error::PendingMigration(migration.version)),
                     Some(checksum) if checksum.as_ref() != migration.checksum.as_ref() => {
                         return Err(super::Error::Migration(
                             sqlx::migrate::MigrateError::VersionMismatch(migration.version),

@@ -1,3 +1,9 @@
+#[cfg(feature = "postgres")]
+use core::num::NonZeroU32;
+
+#[cfg(feature = "postgres")]
+use hardy_postgres_storage::{Error as PostgresError, PostgresStorage};
+
 use storage_tests::*;
 
 // MetadataStorage backends
@@ -29,6 +35,24 @@ mod postgres_recovery {
     async fn meta_05_confirm_exists() {
         let (_guard, store) = storage_tests::postgres_meta_setup().await;
         storage_tests::metadata_suite::meta_05_confirm_exists(store).await;
+    }
+}
+
+#[cfg(feature = "postgres")]
+mod postgres_migrations {
+    use super::{NonZeroU32, PostgresError, PostgresStorage};
+
+    #[tokio::test]
+    async fn fresh_database_requires_schema_upgrade() {
+        let (_guard, database_url) = storage_tests::postgres_database_setup().await;
+        let result = PostgresStorage::builder()
+            .database_url(database_url)
+            .max_connections(NonZeroU32::MIN)
+            .min_connections(0)
+            .build(false)
+            .await;
+
+        assert!(matches!(result, Err(PostgresError::PendingMigration(1))));
     }
 }
 

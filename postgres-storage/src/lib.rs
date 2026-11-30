@@ -23,6 +23,9 @@ pub enum Error {
         "no database URL configured: chain `database_url()` or set the DATABASE_URL environment variable"
     )]
     NoDatabaseUrl,
+    /// The database schema is older than this binary and must be upgraded.
+    #[error("database is missing migration version {0}; storage upgrade is required")]
+    PendingMigration(i64),
     /// The database contains a migration version not known to this binary,
     /// indicating the schema is newer than the code (downgrade scenario).
     #[error("database has migration version {0} not known to this binary; binary may be too old")]
