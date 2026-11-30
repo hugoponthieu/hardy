@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: hardy-bpa
+  name: hardy-bpa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hardy-bpa
+  template:
+    metadata:
+      labels:
+        app: hardy-bpa
+    spec:
+      volumes:
+        - name: config
+          configMap:
+            name: hardy-bpa
+            items:
+              - key: config.yaml
+                path: config.yaml
+      containers:
+        - image: hugo08/hardy-bpa
+          name: bpa
+          args:
+            - "--config"
+            - "/etc/hardy/bpa/config.yaml"
+          volumeMounts:
+            - name: config
+              mountPath: /etc/hardy/bpa
+              readOnly: true
+          ports:
+            - containerPort: 50051
+              name: grpc
+              protocol: TCP
+            - containerPort: 4556
+              name: tcpcl
+              protocol: TCP
