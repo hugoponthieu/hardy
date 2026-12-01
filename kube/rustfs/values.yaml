@@ -1,2 +1,20 @@
+replicaCount: 1
 storageclass:
   name: standard
+
+mode:
+  standalone:
+    enabled: true
+  distributed:
+    enabled: false
+
+# kind maps all local-path volumes to the same host disk.
+extraEnv:
+  - name: RUSTFS_UNSAFE_BYPASS_DISK_CHECK
+    value: "true"
+
+secret:
+  allowInsecureDefaults: true
+  rustfs:
+    accessKey: rustfsadmin
+    secretKey: rustfsadmin

@@ -1,0 +1,7 @@
+global:
+  postgresql:
+    auth:
+      postgresPassword: hardy-bpa
+      username: hardy-bpa
+      password: hardy-bpa
+      database: hardy-bpa
