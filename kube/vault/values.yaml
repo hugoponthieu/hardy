@@ -1,0 +1,31 @@
+global:
+  # TLS is disabled only for the isolated local kind environment.
+  tlsDisable: true
+
+injector:
+  # External Secrets Operator provides secret delivery.
+  enabled: false
+
+csi:
+  enabled: false
+
+server:
+  dev:
+    enabled: false
+
+  standalone:
+    enabled: true
+
+  ha:
+    enabled: false
+
+  dataStorage:
+    enabled: true
+    size: 1Gi
+    storageClass: standard
+
+  auditStorage:
+    enabled: false
+
+  service:
+    type: ClusterIP
