@@ -1,10 +1,14 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+# The hardy-bpa application, configured for the local kind environment
+# provided by ../platform. Overlays patch only what differs.
 resources:
+  - service-account.yaml
+  - secret-store.yaml
+  - external-secrets.yaml
   - deployment.yaml
   - service.yaml
-  - secret.yaml
 
 configMapGenerator:
   - name: hardy-bpa
