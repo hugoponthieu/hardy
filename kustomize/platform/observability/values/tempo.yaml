@@ -1,0 +1,25 @@
+# Monolithic Tempo on one filesystem volume (the chart's default local
+# backend under /var/tempo). OTLP gRPC ingestion: 4317.
+fullnameOverride: tempo
+
+tempo:
+  reportingEnabled: false
+  retention: 168h
+  # Derives RED metrics (traces_spanmetrics_*) and the service graph
+  # (traces_service_graph_*) from spans and writes them to Mimir.
+  metricsGenerator:
+    enabled: true
+    remoteWriteUrl: http://mimir:8080/api/v1/push
+    storage:
+      path: /var/tempo/generator
+  overrides:
+    defaults:
+      metrics_generator:
+        processors:
+          - service-graphs
+          - span-metrics
+
+persistence:
+  enabled: true
+  size: 2Gi
+  storageClassName: standard

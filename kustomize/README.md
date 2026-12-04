@@ -6,6 +6,7 @@ Everything needed to run the Hardy BPA on Kubernetes lives in this directory:
 |------|----------|
 | `platform/external-secrets/` | External Secrets Operator: CRDs, controller, and validating webhook. Installed once per cluster, before everything else. |
 | `platform/` | The other third-party services rendered from their Helm charts: Vault, PostgreSQL, RustFS. Local kind environment only. |
+| `platform/observability/` | The telemetry pipeline from `docs/observability_design.md` with a local backend: an OpenTelemetry Collector DaemonSet exporting to single-instance Mimir, Loki, and Tempo, and Grafana over all three. Included by `platform/`. |
 | `base/` | The `hardy-bpa` application, configured to work as-is against `platform/`. |
 | `overlays/dev/` | The Hardy node from `base/` plus a `tools` Pod with the Hardy CLI tools. |
 | `overlays/dev-fullstack/` | `overlays/dev` plus the `platform/` services, deployed together. |
@@ -89,7 +90,7 @@ kubectl kustomize --enable-helm overlays/dev-fullstack > rendered.yaml
 ./scripts/main.sh check
 ```
 
-Setup configures Vault, RustFS, and PostgreSQL in parallel, then waits for the Hardy BPA. Every step is skipped when already done, so `setup` can be re-run at any time, for example to unseal Vault after its Pod restarts. `check` runs every assertion and reports all failures at once. Append service names to act on some services only, for example `./scripts/main.sh check vault hardy`.
+Setup configures Vault, RustFS, and PostgreSQL and waits for the observability stack, all in parallel, then waits for the Hardy BPA. Every step is skipped when already done, so `setup` can be re-run at any time, for example to unseal Vault after its Pod restarts. `check` runs every assertion and reports all failures at once. Append service names to act on some services only, for example `./scripts/main.sh check vault hardy`.
 
 Each service lives in its own file under `scripts/services/`, with a `<service>_setup`, `<service>_check`, and `<service>_teardown` function:
 
@@ -98,6 +99,9 @@ Each service lives in its own file under `scripts/services/`, with a `<service>_
 | `vault.sh` | Initializes Vault into `.secrets/.vault-init.json` and unseals it, stores `hardy/jwks`, `hardy/s3`, and `hardy/postgres` in a KV v2 engine at `secret/`, writes the `platform/vault-policy.hcl` policy, and creates the Kubernetes auth role External Secrets Operator logs in with. | Deletes Vault's volume and `.secrets/.vault-init.json`; Vault comes back uninitialized. |
 | `rustfs.sh` | Creates the `hardy-bpa` bucket named in `base/config.yaml`. | Deletes the bucket and its bundles. |
 | `postgres.sh` | Waits for PostgreSQL and checks the application credentials; the chart creates the user and database. | Drops the BPA tables, keeping the user and database. |
+| `mimir.sh`, `loki.sh`, `tempo.sh` | Wait for the backend; they need no configuration. `check` also looks for Hardy's metrics in Mimir and its logs in Loki. | Deletes the backend's volume and with it every stored metric, log line, or trace. |
+| `grafana.sh` | Waits for Grafana; its datasources and dashboards are provisioned by the chart. `check` asks Grafana to test each datasource and confirms the dashboards are loaded. | Nothing: Grafana keeps no state. |
+| `otel_collector.sh` | Waits for the Collector DaemonSet. | Nothing. |
 | `hardy.sh` | Scales the BPA up, waits for External Secrets Operator to sync its Secrets, and waits for the rollout. | Scales the BPA to zero so nothing writes during the other teardowns. |
 
 The single Vault key share and disabled TLS are deliberate local-testing compromises. Secrets reach the Pods on stdin, never on a command line. External Secrets Operator authenticates as the `default/hardy-external-secrets` ServiceAccount (`base/service-account.yaml`) with short-lived tokens and may read only `secret/data/hardy/*`; it never receives the root token.
@@ -108,6 +112,40 @@ Check the BPA:
 kubectl get pods
 kubectl logs --follow deployment/hardy-bpa
 ```
+
+The Hardy telemetry checks pass once the BPA has run for a minute, its metric export interval.
+
+## Observability
+
+The BPA sends its logs, metrics, and traces over OTLP to the `otel-collector` Service, which reaches the Collector Pod on the same node. The Collector also tails the logs of the other Pods in the namespace, collects Kubernetes Events and Pod resource metrics, and exports everything to Mimir, Loki, and Tempo. Retention is 7 days on 2 GiB volumes.
+
+Open Grafana at <http://localhost:3000>; anonymous access is Admin, with no login:
+
+```bash
+kubectl port-forward service/grafana 3000:80
+```
+
+Three dashboards are provisioned in the **Hardy** folder, linked to each other from their top bar:
+
+| Dashboard | Shows |
+|-----------|-------|
+| Hardy BPA · Metrics | Throughput, drops by reason, bundles by state, storage, TCPCLv4 sessions and transfers, routing, Pod CPU, memory, and network, and the Collector's own delivery and queues. |
+| Hardy BPA · Logs | Log volume by level, errors and warnings, the full stream with level and text filters, Kubernetes Events, and the other services' logs. |
+| Hardy BPA · Traces | Span rate, errors, and latency percentiles from Tempo's span metrics, the service map, span flow through the Collector, and trace search. Empty until the BPA runs the `instrument` build. |
+
+The dashboards live in `platform/observability/dashboards/` and reach Grafana through the chart (`dashboardsConfigMaps` in `values/grafana.yaml`). They are read-only in the UI: to change one, edit it in Grafana, export it with **Share > Export > Save to file**, replace the JSON file, and re-apply; Grafana picks up the new version within a minute.
+
+Queries to start from in Explore:
+
+| Datasource | Query | Shows |
+|------------|-------|-------|
+| Loki | `{service_name="hardy-bpa-server"}` | BPA logs; the `trace_id` field links to Tempo. |
+| Loki | `{k8s_namespace_name="default", service_name!="hardy-bpa-server"}` | Logs of the other Pods in the namespace. |
+| Mimir | `{job="hardy-bpa-server"}` | Every BPA metric, such as the `bpa_bundle_*` counters. |
+| Mimir | `{__name__=~"k8s_pod_memory.*", k8s_pod_name=~"hardy-bpa-.*"}` | BPA Pod memory from the kubelet. |
+| Tempo | Search by service `hardy-bpa-server` | Spans, which the default image does not create; they come with the `instrument` build. |
+
+Logs travel over OTLP rather than through the Collector's file tailing because the current image prints plain text, not JSON; the Collector therefore excludes the BPA's log files. The exporters live in `platform/observability/values/otel-collector-local.yaml`, so a managed backend replaces that file only.
 
 ## Configuration
 
@@ -136,7 +174,7 @@ kubectl kustomize --enable-helm platform/external-secrets | kubectl delete --ign
 
 Deleting External Secrets Operator also deletes its CRDs, and with them every `SecretStore` and `ExternalSecret` in the cluster.
 
-The Vault, PostgreSQL, and RustFS StatefulSets keep their PersistentVolumeClaims. To also wipe their data, delete the claims; kind's `standard` storage class then deletes the volumes:
+The Vault, PostgreSQL, RustFS, Mimir, Loki, and Tempo StatefulSets keep their PersistentVolumeClaims. To also wipe their data, delete the claims; kind's `standard` storage class then deletes the volumes:
 
 ```bash
 kubectl get pvc

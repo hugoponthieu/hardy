@@ -1,0 +1,124 @@
+# Common Collector configuration from docs/observability_design.md: receivers,
+# processors, and pipelines. Exporters live in the backend overlay
+# (otel-collector-local.yaml). Uses the new component names (file_log,
+# kubelet_stats, k8s_attributes) that the chart's presets generate.
+mode: daemonset
+fullnameOverride: otel-collector
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+presets:
+  # Tails CRI log files. Checkpoints persist offsets on a node host path
+  # (file_storage), which also makes the Collector run as root to read them.
+  logsCollection:
+    enabled: true
+    storeCheckpoints: true
+  kubernetesAttributes:
+    enabled: true
+  kubeletMetrics:
+    enabled: true
+  # k8s_cluster and k8sobjects run under the k8s leader elector, so only one
+  # DaemonSet Pod collects them.
+  clusterMetrics:
+    enabled: true
+  kubernetesObjects:
+    enabled: true
+    core:
+      enabled: false
+    rbac:
+      enabled: false
+    storage:
+      enabled: false
+    networking:
+      enabled: false
+    autoscaling:
+      enabled: false
+    policy:
+      enabled: false
+    apiExtensions:
+      enabled: false
+    events:
+      enabled: true
+
+# Hardy reaches the DaemonSet through a Service with internalTrafficPolicy:
+# Local (the chart default in daemonset mode); no host ports are opened.
+service:
+  enabled: true
+
+ports:
+  otlp:
+    hostPort: null
+  otlp-http:
+    hostPort: null
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    # Hardy's own logs arrive over OTLP, so its files are excluded here to
+    # avoid duplicates; the other Pods of the namespace are tailed.
+    file_log:
+      include:
+        - /var/log/pods/default_*/*/*.log
+      exclude:
+        - /var/log/pods/default_otel-collector*/*/*.log
+        - /var/log/pods/default_hardy-bpa-*/*/*.log
+      start_at: beginning
+    kubelet_stats:
+      # kind's kubelet serves a self-signed certificate.
+      insecure_skip_verify: true
+
+  processors:
+    resource/environment:
+      attributes:
+        - key: deployment.environment.name
+          value: dev
+          action: upsert
+    # k8sobjects emits Events as map bodies ({type, object}) with no service;
+    # naming them makes them a stream of their own in Loki.
+    transform/events:
+      error_mode: ignore
+      log_statements:
+        - context: log
+          conditions:
+            - IsMap(body) and body["object"] != nil
+          statements:
+            - set(resource.attributes["service.name"], "kubernetes-events")
+    # Keeps Kubernetes metrics for the Hardy namespace and node-level series only.
+    filter/namespace:
+      error_mode: ignore
+      metrics:
+        metric:
+          - resource.attributes["k8s.namespace.name"] != nil and resource.attributes["k8s.namespace.name"] != "default"
+
+  exporters:
+    debug: null
+
+  service:
+    pipelines:
+      logs:
+        receivers: [otlp]
+        processors: [memory_limiter, k8s_attributes, resource/environment, transform/events, batch]
+      metrics:
+        # prometheus scrapes the Collector's own telemetry.
+        receivers: [otlp, prometheus]
+        processors: [memory_limiter, k8s_attributes, resource/environment, filter/namespace, batch]
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, k8s_attributes, resource/environment, batch]

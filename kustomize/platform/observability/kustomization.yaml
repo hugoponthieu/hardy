@@ -1,0 +1,60 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Local stand-in for the managed backend in docs/observability_design.md:
+# the OpenTelemetry Collector DaemonSet exports to single-instance Mimir,
+# Loki, and Tempo, and Grafana queries all three. Local kind environment
+# only: no authentication, no TLS, filesystem storage. Render with
+# `--enable-helm`.
+namespace: default
+
+resources:
+  # mimir-distributed cannot run as a single binary, so Mimir is a plain manifest.
+  - mimir.yaml
+
+# Grafana dashboards, mounted and provisioned by the Grafana chart
+# (values/grafana.yaml: dashboardsConfigMaps). The name stays fixed so the
+# chart can reference it; Grafana reloads the files when the ConfigMap changes.
+configMapGenerator:
+  - name: grafana-dashboards
+    files:
+      - dashboards/hardy-metrics.json
+      - dashboards/hardy-logs.json
+      - dashboards/hardy-traces.json
+    options:
+      disableNameSuffixHash: true
+
+helmCharts:
+  - name: opentelemetry-collector
+    repo: https://open-telemetry.github.io/opentelemetry-helm-charts
+    version: 0.184.1
+    releaseName: otel-collector
+    namespace: default
+    # Common configuration, then the backend overlay that owns the exporters.
+    valuesFile: values/otel-collector.yaml
+    additionalValuesFiles:
+      - values/otel-collector-local.yaml
+
+  - name: loki
+    repo: https://grafana-community.github.io/helm-charts
+    version: 21.6.5
+    releaseName: loki
+    namespace: default
+    valuesFile: values/loki.yaml
+    skipTests: true
+
+  - name: tempo
+    repo: https://grafana-community.github.io/helm-charts
+    version: 3.2.1
+    releaseName: tempo
+    namespace: default
+    valuesFile: values/tempo.yaml
+    skipTests: true
+
+  - name: grafana
+    repo: https://grafana-community.github.io/helm-charts
+    version: 14.7.1
+    releaseName: grafana
+    namespace: default
+    valuesFile: values/grafana.yaml
+    skipTests: true
