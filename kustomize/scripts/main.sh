@@ -10,17 +10,20 @@ for service_file in "${SCRIPTS_DIR}"/services/*.sh; do
   . "$service_file"
 done
 
-SERVICES=(vault rustfs postgres hardy)
+SERVICES=(vault rustfs postgres mimir loki tempo grafana otel_collector hardy)
 
 usage() {
   cat <<EOF
 Usage: $(basename "$0") <setup|check|teardown> [service...]
 
   setup     Configure the deployed stack: initialize and unseal Vault, store the
-            application secrets, create the bucket, and wait for the Hardy BPA.
-  check     Verify every service and report all failures.
-  teardown  Reset what setup did: stop the BPA, wipe Vault, delete the bucket,
-            and empty the database. The deployed stack stays in place.
+            application secrets, create the bucket, wait for the observability
+            stack, and wait for the Hardy BPA.
+  check     Verify every service and report all failures. The Hardy telemetry
+            checks need the BPA to have run for at least a minute.
+  teardown  Reset the stack to its freshly deployed state: stop the BPA, wipe
+            Vault, delete the bucket, empty the database, and delete stored
+            metrics, logs, and traces. The deployed stack stays in place.
 
 Services: ${SERVICES[*]} (default: all, ordered by their dependencies)
 
@@ -30,18 +33,23 @@ EOF
 
 # --- Phases: the dependency order between services ----------------------------
 
+# Hardy starts last: it needs its Secrets from Vault, its storage, and a Collector to export to.
 setup_all() {
-  run_parallel vault_setup rustfs_setup postgres_setup
+  run_parallel vault_setup rustfs_setup postgres_setup \
+    mimir_setup loki_setup tempo_setup grafana_setup otel_collector_setup
   hardy_setup
 }
 
 check_all() {
-  run_parallel vault_check rustfs_check postgres_check hardy_check
+  run_parallel vault_check rustfs_check postgres_check \
+    mimir_check loki_check tempo_check grafana_check otel_collector_check hardy_check
 }
 
+# Hardy stops first so nothing writes while its dependencies are wiped.
 teardown_all() {
   hardy_teardown
-  run_parallel vault_teardown rustfs_teardown postgres_teardown
+  run_parallel vault_teardown rustfs_teardown postgres_teardown \
+    mimir_teardown loki_teardown tempo_teardown
 }
 
 # --- Preconditions ------------------------------------------------------------

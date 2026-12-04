@@ -51,6 +51,9 @@ spec:
                 secretKeyRef:
                   key: password
                   name: hardy-bpa-postgres
+            # Logs, metrics, and traces go over OTLP to the node-local Collector.
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-collector:4317
           args:
             - "--config"
             - "/etc/hardy/bpa/config.yaml"

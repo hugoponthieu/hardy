@@ -1,0 +1,76 @@
+# Grafana with the three backends provisioned. Local only: anonymous users are
+# Admin and the login form is hidden; reach it with
+# `kubectl port-forward service/grafana 3000:80`.
+fullnameOverride: grafana
+
+# Fixed so each render does not generate a new Secret; unused while anonymous
+# access is enabled.
+adminPassword: admin
+
+testFramework:
+  enabled: false
+
+grafana.ini:
+  analytics:
+    check_for_updates: false
+    reporting_enabled: false
+  auth:
+    disable_login_form: true
+  auth.anonymous:
+    enabled: true
+    org_role: Admin
+
+# The Hardy dashboards (../dashboards/*.json) come from the grafana-dashboards
+# ConfigMap generated in ../kustomization.yaml, mounted at
+# /var/lib/grafana/dashboards/hardy and loaded into the Hardy folder.
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: hardy
+        folder: Hardy
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/hardy
+
+dashboardsConfigMaps:
+  hardy: grafana-dashboards
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Mimir
+        uid: mimir
+        type: prometheus
+        url: http://mimir:8080/prometheus
+        isDefault: true
+        jsonData:
+          prometheusType: Mimir
+      - name: Loki
+        uid: loki
+        type: loki
+        url: http://loki:3100
+        jsonData:
+          # OTLP logs keep the trace ID as structured metadata.
+          derivedFields:
+            - name: TraceID
+              matcherType: label
+              matcherRegex: trace_id
+              datasourceUid: tempo
+              url: "$${__value.raw}"
+      - name: Tempo
+        uid: tempo
+        type: tempo
+        url: http://tempo:3200
+        jsonData:
+          tracesToLogsV2:
+            datasourceUid: loki
+            filterByTraceID: true
+          serviceMap:
+            datasourceUid: mimir
+          nodeGraph:
+            enabled: true

@@ -89,6 +89,14 @@ pods_ready() {
   [[ -n $statuses && $statuses != *False* ]]
 }
 
+# Succeeds when at least one Pod matches the selector and none of its containers ever restarted.
+pods_never_restarted() {
+  local counts
+  counts=$(k get pod --selector="$1" \
+    --output=jsonpath='{.items[*].status.containerStatuses[*].restartCount}')
+  [[ -n $counts && -z ${counts//[0 ]/} ]]
+}
+
 # Succeeds when the resource reports the given condition (default Ready) as True.
 condition_true() {
   [[ $(k get "$1" --output=jsonpath="{.status.conditions[?(@.type==\"${2:-Ready}\")].status}") == True ]]
@@ -98,6 +106,25 @@ condition_true() {
 wait_pods_ready() {
   retry pods_exist "$1" || die "no Pod matches $1 after ${TIMEOUT_SECONDS}s"
   k wait --for=condition=Ready pod --selector="$1" --timeout="${TIMEOUT_SECONDS}s" >/dev/null
+}
+
+# GETs an HTTP path from a Service port through the API server proxy, so no Pod or port-forward is needed: svc_get <service> <port> <path?query>.
+svc_get() {
+  k get --raw "/api/v1/namespaces/${NAMESPACE}/services/http:$1:$2/proxy/${3#/}"
+}
+
+# Percent-encodes a string for use in a URL query.
+uri_encode() {
+  jq --raw-output --null-input --arg value "$1" '$value | @uri'
+}
+
+# Deletes the volume of a single-replica StatefulSet: scales it to zero, deletes the PVC, and scales it back up with an empty volume.
+reset_statefulset_volume() {
+  local statefulset=$1 pvc=$2
+  k scale statefulset "$statefulset" --replicas=0 >/dev/null
+  k wait --for=delete "pod/${statefulset}-0" --timeout="${TIMEOUT_SECONDS}s" >/dev/null 2>&1 || true
+  k delete pvc "$pvc" --ignore-not-found --timeout="${TIMEOUT_SECONDS}s" >/dev/null
+  k scale statefulset "$statefulset" --replicas=1 >/dev/null
 }
 
 # --- Secrets ------------------------------------------------------------------

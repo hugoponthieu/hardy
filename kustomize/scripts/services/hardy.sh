@@ -51,15 +51,8 @@ hardy_check() {
   done
   check "Deployment ${HARDY_DEPLOYMENT} available" condition_true "deployment/${HARDY_DEPLOYMENT}" Available
   check "Hardy BPA Pods ready" pods_ready "$HARDY_SELECTOR"
-  check "Hardy BPA containers never restarted" hardy_no_restarts
+  check "Hardy BPA containers never restarted" pods_never_restarted "$HARDY_SELECTOR"
   return "$CHECK_FAILED"
-}
-
-hardy_no_restarts() {
-  local counts
-  counts=$(k get pod --selector="$HARDY_SELECTOR" \
-    --output=jsonpath='{.items[*].status.containerStatuses[*].restartCount}')
-  [[ -n $counts && -z ${counts//[0 ]/} ]]
 }
 
 # --- Teardown -----------------------------------------------------------------

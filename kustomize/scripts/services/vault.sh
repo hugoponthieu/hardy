@@ -129,16 +129,9 @@ vault_check() {
 
 # Wipes Vault's storage so it comes back uninitialized. The StatefulSet is scaled down first so the claim is not in use while it is deleted.
 vault_teardown() {
-  log "scaling Vault down"
-  k scale statefulset "$VAULT_STATEFULSET" --replicas=0 >/dev/null
-  k wait --for=delete "pod/${VAULT_POD}" --timeout="${TIMEOUT_SECONDS}s" >/dev/null 2>&1 || true
-
   log "deleting ${VAULT_PVC}"
-  k delete pvc "$VAULT_PVC" --ignore-not-found --timeout="${TIMEOUT_SECONDS}s" >/dev/null
+  reset_statefulset_volume "$VAULT_STATEFULSET" "$VAULT_PVC"
   rm -f "$VAULT_INIT_FILE"
-
-  log "scaling Vault up"
-  k scale statefulset "$VAULT_STATEFULSET" --replicas=1 >/dev/null
   retry vault_reachable || die "Vault is unreachable after ${TIMEOUT_SECONDS}s"
   log "Vault reset (uninitialized)"
 }

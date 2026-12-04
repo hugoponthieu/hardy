@@ -30,3 +30,8 @@ helmCharts:
     namespace: default
     valuesFile: values/rustfs.yaml
     skipTests: true
+
+# Telemetry pipeline and backends: OpenTelemetry Collector, Mimir, Loki,
+# Tempo, and Grafana.
+resources:
+  - observability
