@@ -8,8 +8,37 @@ images:
   - name: hugo08/hardy-bpa
     newTag: 0.0.4
 
-configMapGenerator:
-  - name: hardy-bpa
-    behavior: replace
-    files:
-      - config.yaml
+patches:
+  # The BPA overrides config.yaml keys with `HARDY_BPA_SERVER_*` environment
+  # variables: `__` separates nesting levels, `_` maps to `-` within a key.
+  - target:
+      kind: Deployment
+      name: hardy-bpa
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: hardy-bpa
+      spec:
+        template:
+          spec:
+            containers:
+              - name: bpa
+                env:
+                  - name: HARDY_BPA_SERVER_LOG_LEVEL
+                    value: info
+                  - name: HARDY_BPA_SERVER_STORAGE__METADATA__DATABASE_URL
+                    value: "postgresql://changeme/changeme"
+                  - name: HARDY_BPA_SERVER_STORAGE__BUNDLE__BUCKET
+                    value: production
+                  - name: HARDY_BPA_SERVER_STORAGE__BUNDLE__ENDPOINT_URL
+                    value: changeme
+                  - name: HARDY_BPA_SERVER_STORAGE__BUNDLE__REGION
+                    value: changeme
+  - target:
+      kind: SecretStore
+      name: vault
+    patch: |-
+      - op: replace
+        path: /spec/provider/vault/server
+        value: changeme

@@ -1,4 +1,4 @@
-log-level: info
+log-level: debug
 admin-endpoints:
   - "ipn:1.0"
   - "dtn://my-node/"
@@ -15,12 +15,12 @@ grpc:
 storage:
   metadata:
     type: postgres
-    # database-url: "postgresql://changeme:changeme@changeme/changeme"
+    database-url: "postgresql://postgres-postgresql/hardy-bpa"
   bundle:
     type: s3
-    bucket: changeme
-    endpoint-url: "changeme"
-    region: changeme
+    bucket: hardy-bpa
+    endpoint-url: "http://rustfs-svc:9000"
+    region: us-east-1
     force-path-style: true
 
 bpsec:

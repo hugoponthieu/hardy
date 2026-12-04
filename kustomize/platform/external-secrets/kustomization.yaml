@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# External Secrets Operator: its CRDs, controller, and validating webhook.
+# Applied once per cluster, before anything that creates a SecretStore or
+# ExternalSecret: the webhook rejects those objects until it is running.
+# Render with `--enable-helm`.
+namespace: default
+
+helmCharts:
+  - name: external-secrets
+    repo: https://charts.external-secrets.io
+    version: 2.15.0
+    releaseName: external-secrets
+    namespace: default
+    valuesFile: values.yaml
+    skipTests: true

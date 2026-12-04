@@ -3,13 +3,8 @@ kind: Kustomization
 
 resources:
   - ../../base
+  - tools-pod.yaml
 
 images:
   - name: hugo08/hardy-bpa
     newTag: 0.0.2
-
-configMapGenerator:
-  - name: hardy-bpa
-    behavior: replace
-    files:
-      - config.yaml
