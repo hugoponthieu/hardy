@@ -41,7 +41,7 @@ spec:
           configMap:
             name: hardy-dtn-trust
       containers:
-        - image: hugo08/hardy-bpa:0.0.2
+        - image: ghcr.io/ricktaylor/hardy/hardy-bpa-server:latest
           name: bpa
           env:
             - name: AWS_ACCESS_KEY_ID

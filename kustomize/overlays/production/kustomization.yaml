@@ -5,7 +5,7 @@ resources:
   - ../../base
 
 images:
-  - name: hugo08/hardy-bpa
+  - name: ghcr.io/ricktaylor/hardy/hardy-bpa-server:latest
     newTag: 0.0.4
 
 patches:
