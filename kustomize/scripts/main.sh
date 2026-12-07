@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Post-deploy setup for the Hardy dev stack: run after overlays/dev-fullstack is applied (see ../README.md).
+# Entry point for the Hardy dev stack: post-deploy setup, checks, and teardown of the services, plus the day-to-day commands (see ../README.md).
 set -euo pipefail
 
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,12 +9,15 @@ for service_file in "${SCRIPTS_DIR}"/services/*.sh; do
   # shellcheck disable=SC1090
   . "$service_file"
 done
+# shellcheck source=commands/dev.sh
+. "${SCRIPTS_DIR}/commands/dev.sh"
 
 SERVICES=(vault rustfs postgres mimir loki tempo grafana otel_collector hardy)
 
 usage() {
   cat <<EOF
 Usage: $(basename "$0") <setup|check|teardown> [service...]
+       $(basename "$0") <command> [args...]
 
   setup     Configure the deployed stack: initialize and unseal Vault, store the
             application secrets, create the bucket, wait for the observability
@@ -27,7 +30,11 @@ Usage: $(basename "$0") <setup|check|teardown> [service...]
 
 Services: ${SERVICES[*]} (default: all, ordered by their dependencies)
 
-Environment: NAMESPACE (default: default), TIMEOUT_SECONDS (default: 180)
+Commands:
+$(dev_usage)
+
+Environment: NAMESPACE (default: default), TIMEOUT_SECONDS (default: 180),
+             OVERLAY (default: overlays/dev-fullstack), ECHO_EID (default: ipn:1.7)
 EOF
 }
 
@@ -88,7 +95,16 @@ main() {
   case $action in
     setup | check | teardown) shift ;;
     -h | --help | help) usage; exit 0 ;;
-    *) usage >&2; exit 2 ;;
+    *)
+      if [[ -n $action ]] && is_dev_command "$action"; then
+        shift
+        require_tools
+        "cmd_${action}" "$@"
+        return
+      fi
+      usage >&2
+      exit 2
+      ;;
   esac
 
   require_tools

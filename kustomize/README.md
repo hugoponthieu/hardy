@@ -115,6 +115,24 @@ kubectl logs --follow deployment/hardy-bpa
 
 The Hardy telemetry checks pass once the BPA has run for a minute, its metric export interval.
 
+## Common commands
+
+`scripts/main.sh` also wraps the commands used day to day, defined in `scripts/commands/dev.sh`; `./scripts/main.sh help` lists them all:
+
+| Command | Does |
+|---------|------|
+| `deploy`, `render [file]`, `delete` | Render `overlays/dev-fullstack` with `--enable-helm` and apply it, write it to a file, or delete it. Set `OVERLAY` to use another overlay. |
+| `status` | Lists the Pods, Services, SecretStores, and ExternalSecrets. |
+| `logs [args...]`, `restart` | Follows the BPA logs, or restarts the BPA and waits for the rollout. |
+| `shell`, `bp [args...]` | Opens a shell in the `tools` Pod, or runs the `bp` CLI there. |
+| `ping [args...]` | Looks up the cluster IP and `tcpcl` port of the `hardy-bpa` Service and runs `bp ping` from the `tools` Pod against the BPA's built-in echo service, `ipn:1.7`. Extra arguments go to `bp ping` and replace the default `-c 5`. |
+| `grafana`, `vault` | Port-forward Grafana to <http://localhost:3000> or Vault to <http://localhost:8200>. |
+
+```bash
+./scripts/main.sh ping                    # 5 pings
+./scripts/main.sh ping -c 20 -i 200ms -s 4096
+```
+
 ## Observability
 
 The BPA sends its logs, metrics, and traces over OTLP to the `otel-collector` Service, which reaches the Collector Pod on the same node. The Collector also tails the logs of the other Pods in the namespace, collects Kubernetes Events and Pod resource metrics, and exports everything to Mimir, Loki, and Tempo. Retention is 7 days on 2 GiB volumes.
