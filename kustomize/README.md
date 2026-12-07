@@ -5,6 +5,8 @@ Everything needed to run the Hardy BPA on Kubernetes lives in this directory:
 | Path | Contents |
 |------|----------|
 | `platform/external-secrets/` | External Secrets Operator: CRDs, controller, and validating webhook. Installed once per cluster, before everything else. |
+| `platform/cert-manager/` | cert-manager: CRDs, controller, and validating webhook. Installed once per cluster, after External Secrets Operator. |
+| `platform/trust-manager/` | trust-manager: CRDs, controller, and validating webhook. Installed once per cluster, after cert-manager. |
 | `platform/` | The other third-party services rendered from their Helm charts: Vault, PostgreSQL, RustFS. Local kind environment only. |
 | `platform/observability/` | The telemetry pipeline from `docs/observability_design.md` with a local backend: an OpenTelemetry Collector DaemonSet exporting to single-instance Mimir, Loki, and Tempo, and Grafana over all three. Included by `platform/`. |
 | `base/` | The `hardy-bpa` application, configured to work as-is against `platform/`. |
@@ -17,7 +19,7 @@ The `platform/` services disable TLS and use demo credentials; they are not suit
 
 ## Prerequisites
 
-- `kind`, `kubectl`, `helm` (Kustomize invokes it to render the charts), and `jq`.
+- `kind`, `kubectl`, `helm` (Kustomize invokes it to render the charts), `jq`, and `openssl`.
 
 Run every command below from this directory.
 
@@ -53,17 +55,23 @@ Provide `.secrets/keys.jwks` with the BPSec keys referenced by `base/config.yaml
 cp ../bpa-server/examples/keys.jwks .secrets/keys.jwks
 ```
 
-## 1. Install External Secrets Operator
+## 1. Install the operators
 
-Install External Secrets Operator (its CRDs, controller, and validating webhook) before the stack. The webhook rejects every `SecretStore` and `ExternalSecret` until it is running, so wait for it to be available:
+Install External Secrets Operator, cert-manager, and trust-manager, in that order, before the stack. Each webhook rejects its objects until it is running, and trust-manager's webhook certificate comes from cert-manager, so wait for each one to be available:
 
 ```bash
 kubectl kustomize --enable-helm platform/external-secrets | kubectl apply --server-side -f -
 kubectl wait --for=condition=Available deployment --all \
   --selector=app.kubernetes.io/instance=external-secrets --timeout=180s
+kubectl kustomize --enable-helm platform/cert-manager | kubectl apply --server-side -f -
+kubectl wait --for=condition=Available deployment --all \
+  --selector=app.kubernetes.io/instance=cert-manager --timeout=180s
+kubectl kustomize --enable-helm platform/trust-manager | kubectl apply --server-side -f -
+kubectl wait --for=condition=Available deployment --all \
+  --selector=app.kubernetes.io/instance=trust-manager --timeout=180s
 ```
 
-This is needed once per cluster; re-run it only to upgrade the operator.
+This is needed once per cluster; re-run it only to upgrade an operator.
 
 ## 2. Deploy the stack
 
@@ -73,7 +81,9 @@ This is needed once per cluster; re-run it only to upgrade the operator.
 kubectl kustomize --enable-helm overlays/dev-fullstack | kubectl apply --server-side -f -
 ```
 
-The `SecretStore` stays not ready and the Hardy Pod waits for its Secrets until Vault is configured in step 3; External Secrets Operator and the kubelet retry on their own, so nothing needs re-applying.
+The `SecretStore` and the `Issuer` stay not ready, and the Hardy Pod waits for its Secrets, certificate, and trust bundle, until Vault is configured in step 3; the operators and the kubelet retry on their own, so nothing needs re-applying.
+
+A stack deployed before TLS was added needs two objects recreated once, because the fields involved are immutable: `kubectl delete service hardy-bpa` (its cluster IP becomes fixed) and `kubectl delete pod tools` (it gains a volume). Then apply again.
 
 To inspect the rendered manifests instead, write them to a file:
 
@@ -96,15 +106,15 @@ Each service lives in its own file under `scripts/services/`, with a `<service>_
 
 | File | Setup | Teardown |
 |------|-------|----------|
-| `vault.sh` | Initializes Vault into `.secrets/.vault-init.json` and unseals it, stores `hardy/jwks`, `hardy/s3`, and `hardy/postgres` in a KV v2 engine at `secret/`, writes the `platform/vault-policy.hcl` policy, and creates the Kubernetes auth role External Secrets Operator logs in with. | Deletes Vault's volume and `.secrets/.vault-init.json`; Vault comes back uninitialized. |
+| `vault.sh`, `vault_pki.sh` | Initializes Vault into `.secrets/.vault-init.json` and unseals it, stores `hardy/jwks`, `hardy/s3`, and `hardy/postgres` in a KV v2 engine at `secret/`, writes the `platform/vault-policy.hcl` policy, and creates the Kubernetes auth role External Secrets Operator logs in with. Creates the PKI: a root CA at `pki/`, an intermediate CA at `pki_int/`, the `hardy-dtn` role that limits what cert-manager may issue, the `platform/vault-pki-policy.hcl` policy, and the Kubernetes auth role cert-manager logs in with. | Deletes Vault's volume, `.secrets/.vault-init.json`, and the `hardy-bpa-tls` Secret signed by the deleted root; Vault comes back uninitialized. |
 | `rustfs.sh` | Creates the `hardy-bpa` bucket named in `base/config.yaml`. | Deletes the bucket and its bundles. |
 | `postgres.sh` | Waits for PostgreSQL and checks the application credentials; the chart creates the user and database. | Drops the BPA tables, keeping the user and database. |
 | `mimir.sh`, `loki.sh`, `tempo.sh` | Wait for the backend; they need no configuration. `check` also looks for Hardy's metrics in Mimir and its logs in Loki. | Deletes the backend's volume and with it every stored metric, log line, or trace. |
 | `grafana.sh` | Waits for Grafana; its datasources and dashboards are provisioned by the chart. `check` asks Grafana to test each datasource and confirms the dashboards are loaded. | Nothing: Grafana keeps no state. |
 | `otel_collector.sh` | Waits for the Collector DaemonSet. | Nothing. |
-| `hardy.sh` | Scales the BPA up, waits for External Secrets Operator to sync its Secrets, and waits for the rollout. | Scales the BPA to zero so nothing writes during the other teardowns. |
+| `hardy.sh` | Scales the BPA up, waits for External Secrets Operator to sync its Secrets, for cert-manager to issue its certificate, and for trust-manager to publish `hardy-dtn-trust`, rolls the BPA onto a newly issued certificate, then waits for the rollout. | Scales the BPA to zero so nothing writes during the other teardowns. |
 
-The single Vault key share and disabled TLS are deliberate local-testing compromises. Secrets reach the Pods on stdin, never on a command line. External Secrets Operator authenticates as the `default/hardy-external-secrets` ServiceAccount (`base/service-account.yaml`) with short-lived tokens and may read only `secret/data/hardy/*`; it never receives the root token.
+The single Vault key share and disabled TLS are deliberate local-testing compromises. Secrets reach the Pods on stdin, never on a command line. External Secrets Operator authenticates as the `default/hardy-external-secrets` ServiceAccount (`base/service-account.yaml`) with short-lived tokens and may read only `secret/data/hardy/*`; it never receives the root token. cert-manager authenticates as the `default/hardy-cert-manager` ServiceAccount the same way and may only call `pki_int/sign/hardy-dtn`.
 
 Check the BPA:
 
@@ -125,7 +135,8 @@ The Hardy telemetry checks pass once the BPA has run for a minute, its metric ex
 | `status` | Lists the Pods, Services, SecretStores, and ExternalSecrets. |
 | `logs [args...]`, `restart` | Follows the BPA logs, or restarts the BPA and waits for the rollout. |
 | `shell`, `bp [args...]` | Opens a shell in the `tools` Pod, or runs the `bp` CLI there. |
-| `ping [args...]` | Looks up the cluster IP and `tcpcl` port of the `hardy-bpa` Service and runs `bp ping` from the `tools` Pod against the BPA's built-in echo service, `ipn:1.7`. Extra arguments go to `bp ping` and replace the default `-c 5`. |
+| `ping [args...]` | Looks up the cluster IP and `tcpcl` port of the `hardy-bpa` Service and runs `bp ping` over TLS from the `tools` Pod against the BPA's built-in echo service, `ipn:1.7`, verifying the BPA certificate against `hardy-dtn-trust`. Extra arguments go to `bp ping` and replace the default `-c 5`. |
+| `ca` | Prints the Vault root CA certificate and its SHA-256 fingerprint. |
 | `grafana`, `vault` | Port-forward Grafana to <http://localhost:3000> or Vault to <http://localhost:8200>. |
 
 ```bash
@@ -171,6 +182,33 @@ The BPA configuration is `base/config.yaml`, mounted from a generated ConfigMap;
 
 PostgreSQL credentials reach the BPA as `PGUSER`/`PGPASSWORD` and S3 credentials as `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, all from Secrets synced by External Secrets Operator.
 
+## TLS
+
+The BPA's TCPCLv4 listener refuses plaintext. It presents a certificate from a private PKI in Vault, and verifies the certificate of any dialer that presents one; dialers without a certificate, such as `bp ping`, are accepted.
+
+| Object | Role |
+|--------|------|
+| Vault `pki/` | Root CA, `Hardy Dev Root CA`, 10 years. Signs only the intermediate. |
+| Vault `pki_int/` | Intermediate CA, `Hardy Dev Intermediate CA`, 5 years. Its `hardy-dtn` role is the issuance policy: names, ECDSA P-256 keys, server and client usages, 90 days at most. |
+| `Issuer` `vault-pki` | cert-manager's access to `pki_int/sign/hardy-dtn`. |
+| `Certificate` `hardy-bpa` | The BPA identity: the `hardy-bpa` Service names and its fixed cluster IP, `10.96.45.56`. cert-manager writes it with a new key to the `hardy-bpa-tls` Secret: `tls.crt` holds the leaf and the intermediate, `tls.key` the key, `ca.crt` the root. |
+| `Bundle` `hardy-dtn-trust` | trust-manager copies the root into the `hardy-dtn-trust` ConfigMap, mounted as the BPA's `ca-certs` and in the `tools` Pod. |
+
+The BPA does not reload renewed certificates yet, so the certificate lasts 90 days, is renewed 30 days before expiry, and the renewal takes effect on `./scripts/main.sh restart`.
+
+The `hardy-dtn-trust` bundle lists the roots the BPA trusts; it is not what peers receive. A peer outside the cluster receives the root CA only, and confirms its fingerprint over a second, authenticated channel before trusting it:
+
+```bash
+./scripts/main.sh ca > hardy-root.crt
+```
+
+Inspect the issued certificate:
+
+```bash
+kubectl get secret hardy-bpa-tls --output=jsonpath='{.data.tls\.crt}' | base64 --decode |
+  openssl x509 -noout -subject -issuer -dates -ext subjectAltName,extendedKeyUsage
+```
+
 ## Local access
 
 ```bash
@@ -187,10 +225,12 @@ Delete the stack:
 
 ```bash
 kubectl kustomize --enable-helm overlays/dev-fullstack | kubectl delete --ignore-not-found -f -
+kubectl kustomize --enable-helm platform/trust-manager | kubectl delete --ignore-not-found -f -
+kubectl kustomize --enable-helm platform/cert-manager | kubectl delete --ignore-not-found -f -
 kubectl kustomize --enable-helm platform/external-secrets | kubectl delete --ignore-not-found -f -
 ```
 
-Deleting External Secrets Operator also deletes its CRDs, and with them every `SecretStore` and `ExternalSecret` in the cluster.
+Deleting an operator also deletes its CRDs, and with them every object of those kinds in the cluster: `SecretStore` and `ExternalSecret`, `Issuer` and `Certificate`, or `Bundle`.
 
 The Vault, PostgreSQL, RustFS, Mimir, Loki, and Tempo StatefulSets keep their PersistentVolumeClaims. To also wipe their data, delete the claims; kind's `standard` storage class then deletes the volumes:
 

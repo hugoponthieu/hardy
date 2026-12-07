@@ -27,6 +27,19 @@ spec:
             items:
               - key: keys.jwks
                 path: keys.jwks
+        # Directory mounts, never subPath: the kubelet updates directory
+        # mounts when the Secret or ConfigMap changes.
+        - name: tls-identity
+          secret:
+            secretName: hardy-bpa-tls
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        - name: tls-trust
+          configMap:
+            name: hardy-dtn-trust
       containers:
         - image: hugo08/hardy-bpa:0.0.2
           name: bpa
@@ -64,6 +77,12 @@ spec:
               readOnly: true
             - name: jwks
               mountPath: /etc/hardy
+              readOnly: true
+            - name: tls-identity
+              mountPath: /etc/hardy-tls/identity
+              readOnly: true
+            - name: tls-trust
+              mountPath: /etc/hardy-tls/trust
               readOnly: true
           ports:
             - containerPort: 50051

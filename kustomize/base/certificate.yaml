@@ -1,0 +1,33 @@
+# The Hardy BPA's TCPCLv4 identity, presented as server and client. The IP
+# is the hardy-bpa Service cluster IP (service.yaml): dialers without a
+# configured server name, such as bp ping, verify the IP they dialed.
+# 90 days until the BPA reloads renewed certificates
+# (tcpclv4/docs/tls_reload_plan.md); a renewal takes effect on restart.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hardy-bpa
+spec:
+  secretName: hardy-bpa-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    encoding: PKCS8
+    rotationPolicy: Always
+  commonName: hardy-bpa
+  dnsNames:
+    - hardy-bpa
+    - hardy-bpa.default.svc
+    - hardy-bpa.default.svc.cluster.local
+  ipAddresses:
+    - 10.96.45.56
+  usages:
+    - digital signature
+    - server auth
+    - client auth
+  issuerRef:
+    name: vault-pki
+    kind: Issuer
+    group: cert-manager.io

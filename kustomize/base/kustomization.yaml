@@ -7,6 +7,9 @@ resources:
   - service-account.yaml
   - secret-store.yaml
   - external-secrets.yaml
+  - issuer.yaml
+  - certificate.yaml
+  - trust-bundle.yaml
   - deployment.yaml
   - service.yaml
 

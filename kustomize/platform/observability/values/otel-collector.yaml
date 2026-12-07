@@ -90,6 +90,12 @@ config:
         - key: deployment.environment.name
           value: dev
           action: upsert
+        # k8s_attributes sets service.namespace from the Pod namespace, and
+        # Mimir prefixes job with it ("default/hardy-bpa-server"). Every
+        # workload runs in one namespace, so job stays the bare service name
+        # that the dashboards and scripts/services/mimir.sh query.
+        - key: service.namespace
+          action: delete
     # k8sobjects emits Events as map bodies ({type, object}) with no service;
     # naming them makes them a stream of their own in Loki.
     transform/events:

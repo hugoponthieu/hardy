@@ -5,10 +5,12 @@ BPA_DEPLOYMENT=hardy-bpa
 BPA_SERVICE=hardy-bpa
 BPA_TCPCL_PORT=tcpcl
 TOOLS_POD=tools
+# Where tools-pod.yaml mounts the hardy-dtn-trust ConfigMap.
+TOOLS_TRUST_DIR=/etc/hardy-tls/trust
 # The BPA's node number (admin-endpoints in base/config.yaml) and its built-in echo service.
 ECHO_EID="${ECHO_EID:-ipn:1.7}"
 
-DEV_COMMANDS=(deploy render delete status logs restart shell bp ping grafana vault)
+DEV_COMMANDS=(deploy render delete status logs restart shell bp ping ca grafana vault)
 
 dev_usage() {
   cat <<EOF
@@ -20,9 +22,12 @@ dev_usage() {
   restart           Restart the BPA Deployment and wait for the rollout.
   shell             Open a shell in the tools Pod.
   bp [args...]      Run the bp CLI in the tools Pod.
-  ping [args...]    Ping the BPA echo service (${ECHO_EID}) from the tools Pod
-                    through the ${BPA_SERVICE} Service IP. Extra args go to
-                    bp ping (default: -c 5).
+  ping [args...]    Ping the BPA echo service (${ECHO_EID}) over TLS from the
+                    tools Pod through the ${BPA_SERVICE} Service IP, verifying
+                    the BPA certificate against hardy-dtn-trust. Extra args go
+                    to bp ping (default: -c 5).
+  ca                Print the Vault root CA certificate, the file external
+                    peers trust, and its SHA-256 fingerprint.
   grafana           Port-forward Grafana to http://localhost:3000.
   vault             Port-forward Vault to http://localhost:8200.
 EOF
@@ -49,7 +54,9 @@ cmd_status() {
   echo
   k get services
   echo
-  k get secretstores,externalsecrets
+  k get secretstores,externalsecrets,issuers,certificates
+  echo
+  k get bundles
 }
 
 # --- BPA ----------------------------------------------------------------------
@@ -102,7 +109,17 @@ cmd_ping() {
   peer=$(bpa_tcpcl_address)
   (($# > 0)) || set -- -c 5
   log "pinging ${ECHO_EID} at ${peer}"
-  tools_exec bp ping "$@" "$ECHO_EID" "$peer"
+  tools_exec bp ping --tls-ca "$TOOLS_TRUST_DIR" "$@" "$ECHO_EID" "$peer"
+}
+
+# --- PKI ----------------------------------------------------------------------
+
+# Prints the root CA certificate on stdout and its fingerprint on stderr. Peers outside the cluster add the certificate to their trust store after confirming the fingerprint over a second, authenticated channel.
+cmd_ca() {
+  local root
+  root=$(vault_pki_root_certificate)
+  printf '%s\n' "$root"
+  log "SHA-256 fingerprint: $(openssl x509 -noout -fingerprint -sha256 <<<"$root")" >&2
 }
 
 # --- Local access -------------------------------------------------------------

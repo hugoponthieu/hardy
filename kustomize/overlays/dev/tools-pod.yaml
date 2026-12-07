@@ -5,11 +5,19 @@ metadata:
     run: tools
   name: tools
 spec:
+  volumes:
+    - name: tls-trust
+      configMap:
+        name: hardy-dtn-trust
   containers:
     - command:
         - sleep
         - "1000"
       image: hugo08/hardy-tools
       name: tools
+      volumeMounts:
+        - name: tls-trust
+          mountPath: /etc/hardy-tls/trust
+          readOnly: true
   dnsPolicy: ClusterFirst
   restartPolicy: Always

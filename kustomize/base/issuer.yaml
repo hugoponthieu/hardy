@@ -1,0 +1,46 @@
+# cert-manager signs the Hardy BPA certificate through the Vault PKI role
+# pki_int/roles/hardy-dtn. It logs in to Vault with a short-lived token of
+# the hardy-cert-manager ServiceAccount, which the Role below lets it request.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: vault-pki
+spec:
+  vault:
+    server: http://vault:8200
+    path: pki_int/sign/hardy-dtn
+    auth:
+      kubernetes:
+        mountPath: /v1/auth/kubernetes
+        role: hardy-cert-manager
+        serviceAccountRef:
+          name: hardy-cert-manager
+          audiences:
+            - vault
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: hardy-cert-manager-token
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts/token
+    resourceNames:
+      - hardy-cert-manager
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: hardy-cert-manager-token
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: hardy-cert-manager-token
+subjects:
+  - kind: ServiceAccount
+    name: cert-manager
+    namespace: default

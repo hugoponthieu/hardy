@@ -1,0 +1,19 @@
+# The CA certificates the Hardy BPA trusts for TCPCLv4, published as the
+# hardy-dtn-trust ConfigMap. The source is the root CA that cert-manager
+# writes to ca.crt. Partner roots are added as further sources, each by a
+# reviewed change; public roots are never included.
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: hardy-dtn-trust
+spec:
+  sources:
+    - secret:
+        name: hardy-bpa-tls
+        key: ca.crt
+  target:
+    configMap:
+      key: ca.crt
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: default

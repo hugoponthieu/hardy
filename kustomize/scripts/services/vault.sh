@@ -1,4 +1,4 @@
-# Vault: initialization, unsealing, application secrets, and the Kubernetes auth role used by External Secrets Operator.
+# Vault: initialization, unsealing, application secrets, the PKI (vault_pki.sh), and the Kubernetes auth roles used by External Secrets Operator and cert-manager.
 
 VAULT_STATEFULSET=vault
 VAULT_POD=vault-0
@@ -17,7 +17,7 @@ vault_setup() {
   vault_init
   vault_unseal
   vault_enable_kv
-  run_parallel vault_store_secrets vault_write_policy vault_configure_kubernetes_auth
+  run_parallel vault_store_secrets vault_write_policy vault_configure_kubernetes_auth vault_pki_setup
   log "Vault configured"
 }
 
@@ -107,6 +107,7 @@ vault_configure_kubernetes_auth() {
     policies="$VAULT_ROLE" \
     ttl=1h >/dev/null
   log "wrote role ${VAULT_ROLE}"
+  vault_pki_write_auth_role
 }
 
 # --- Check --------------------------------------------------------------------
@@ -122,6 +123,7 @@ vault_check() {
   done
   check "policy ${VAULT_ROLE} exists" vault_cmd policy read "$VAULT_ROLE"
   check "Kubernetes auth role ${VAULT_ROLE} exists" vault_cmd read "auth/kubernetes/role/${VAULT_ROLE}"
+  vault_pki_check
   return "$CHECK_FAILED"
 }
 
@@ -132,6 +134,8 @@ vault_teardown() {
   log "deleting ${VAULT_PVC}"
   reset_statefulset_volume "$VAULT_STATEFULSET" "$VAULT_PVC"
   rm -f "$VAULT_INIT_FILE"
+  # The certificate was signed by the deleted root; cert-manager re-issues it once the PKI is set up again.
+  k delete secret hardy-bpa-tls --ignore-not-found >/dev/null
   retry vault_reachable || die "Vault is unreachable after ${TIMEOUT_SECONDS}s"
   log "Vault reset (uninitialized)"
 }

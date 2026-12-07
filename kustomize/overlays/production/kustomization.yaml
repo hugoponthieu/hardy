@@ -42,3 +42,30 @@ patches:
       - op: replace
         path: /spec/provider/vault/server
         value: changeme
+  - target:
+      kind: Issuer
+      name: vault-pki
+    patch: |-
+      - op: replace
+        path: /spec/vault/server
+        value: changeme
+  - target:
+      kind: RoleBinding
+      name: hardy-cert-manager-token
+    patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: changeme
+  - target:
+      kind: Certificate
+      name: hardy-bpa
+    patch: |-
+      - op: replace
+        path: /spec/ipAddresses/0
+        value: changeme
+  - target:
+      kind: Service
+      name: hardy-bpa
+    patch: |-
+      - op: remove
+        path: /spec/clusterIP

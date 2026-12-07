@@ -56,3 +56,12 @@ clas:
     max-outstanding-transfers: 16
     contact-timeout: 15
     keepalive-interval: 60
+    # Plaintext is refused. Dialers that present a certificate must chain to
+    # ca-certs; dialers without one, such as bp ping, are accepted.
+    tls:
+      required: true
+      ca-certs: /etc/hardy-tls/trust
+      identity:
+        cert-file: /etc/hardy-tls/identity/tls.crt
+        key-file: /etc/hardy-tls/identity/tls.key
+      client-auth: optional

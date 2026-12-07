@@ -1,0 +1,10 @@
+crds:
+  enabled: true
+
+replicaCount: 1
+
+# The kustomization moves every object to default, including the leases Role
+# the chart puts in kube-system, so the controllers elect a leader there too.
+global:
+  leaderElection:
+    namespace: default

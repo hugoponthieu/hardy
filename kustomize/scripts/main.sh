@@ -20,12 +20,13 @@ Usage: $(basename "$0") <setup|check|teardown> [service...]
        $(basename "$0") <command> [args...]
 
   setup     Configure the deployed stack: initialize and unseal Vault, store the
-            application secrets, create the bucket, wait for the observability
-            stack, and wait for the Hardy BPA.
+            application secrets, create the PKI, create the bucket, wait for the
+            observability stack, and wait for the BPA certificate and the Hardy
+            BPA.
   check     Verify every service and report all failures. The Hardy telemetry
             checks need the BPA to have run for at least a minute.
   teardown  Reset the stack to its freshly deployed state: stop the BPA, wipe
-            Vault, delete the bucket, empty the database, and delete stored
+            Vault and its PKI, delete the bucket, empty the database, and delete stored
             metrics, logs, and traces. The deployed stack stays in place.
 
 Services: ${SERVICES[*]} (default: all, ordered by their dependencies)
@@ -63,7 +64,7 @@ teardown_all() {
 
 require_tools() {
   local tool
-  for tool in kubectl jq; do
+  for tool in kubectl jq openssl; do
     command -v "$tool" >/dev/null || die "${tool} is required"
   done
   k get namespace "$NAMESPACE" >/dev/null || die "cannot reach namespace ${NAMESPACE} in the current cluster"

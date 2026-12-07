@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# trust-manager: its CRDs, controller, and validating webhook. Applied once
+# per cluster, after cert-manager, which issues the webhook's certificate.
+# Bundle sources are read from the trust namespace, set to default in
+# values.yaml. Render with `--enable-helm`.
+namespace: default
+
+helmCharts:
+  - name: trust-manager
+    repo: https://charts.jetstack.io
+    version: v0.26.0
+    releaseName: trust-manager
+    namespace: default
+    valuesFile: values.yaml
+    skipTests: true

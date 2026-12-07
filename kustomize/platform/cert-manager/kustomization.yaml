@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# cert-manager: its CRDs, controller, cainjector, and validating webhook.
+# Applied once per cluster, after External Secrets Operator and before
+# trust-manager and the stack: the webhook rejects Issuer and Certificate
+# objects until it is running. Render with `--enable-helm`.
+namespace: default
+
+helmCharts:
+  - name: cert-manager
+    repo: https://charts.jetstack.io
+    version: v1.21.3
+    releaseName: cert-manager
+    namespace: default
+    valuesFile: values.yaml
+    skipTests: true
