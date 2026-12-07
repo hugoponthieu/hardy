@@ -1,0 +1,9 @@
+speaker:
+  # L2 mode answers ARP only; the FRR container serves BGP, which kind does
+  # not use.
+  frr:
+    enabled: false
+  # kubeadm labels kind's only node, the control plane, with
+  # node.kubernetes.io/exclude-from-external-load-balancers; without this the
+  # speaker skips it and nothing answers ARP for the pool's IPs.
+  ignoreExcludeLB: true

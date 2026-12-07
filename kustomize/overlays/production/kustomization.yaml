@@ -8,6 +8,20 @@ images:
   - name: ghcr.io/ricktaylor/hardy/hardy-bpa-server:latest
     newTag: 0.0.4
 
+# Repeats base's replacement: base copies its own IP before this overlay
+# patches loadBalancerIP, so the Certificate takes the GKE IP only here.
+replacements:
+  - source:
+      kind: Service
+      name: hardy-bpa-tcpcl-public
+      fieldPath: spec.loadBalancerIP
+    targets:
+      - select:
+          kind: Certificate
+          name: hardy-bpa
+        fieldPaths:
+          - spec.ipAddresses.0
+
 patches:
   # The BPA overrides config.yaml keys with `HARDY_BPA_SERVER_*` environment
   # variables: `__` separates nesting levels, `_` maps to `-` within a key.
@@ -56,16 +70,17 @@ patches:
       - op: replace
         path: /subjects/0/namespace
         value: changeme
-  - target:
-      kind: Certificate
-      name: hardy-bpa
-    patch: |-
-      - op: replace
-        path: /spec/ipAddresses/0
-        value: changeme
+  # The reserved GKE regional static IP, served by a backend service-based
+  # external passthrough Network Load Balancer.
   - target:
       kind: Service
-      name: hardy-bpa
+      name: hardy-bpa-tcpcl-public
     patch: |-
-      - op: remove
-        path: /spec/clusterIP
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: hardy-bpa-tcpcl-public
+        annotations:
+          cloud.google.com/l4-rbs: "enabled"
+      spec:
+        loadBalancerIP: changeme

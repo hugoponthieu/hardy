@@ -4,9 +4,10 @@ Everything needed to run the Hardy BPA on Kubernetes lives in this directory:
 
 | Path | Contents |
 |------|----------|
-| `platform/external-secrets/` | External Secrets Operator: CRDs, controller, and validating webhook. Installed once per cluster, before everything else. |
+| `platform/external-secrets/` | External Secrets Operator: CRDs, controller, and validating webhook. Installed once per cluster, before the stack. |
 | `platform/cert-manager/` | cert-manager: CRDs, controller, and validating webhook. Installed once per cluster, after External Secrets Operator. |
 | `platform/trust-manager/` | trust-manager: CRDs, controller, and validating webhook. Installed once per cluster, after cert-manager. |
+| `platform/metallb/` | MetalLB in L2 mode, the local stand-in for the GKE load balancer: it gives `type: LoadBalancer` Services an IP from the pool in `platform/metallb-pool.yaml`. Installed once per cluster, before the stack. Local kind environment only. |
 | `platform/` | The other third-party services rendered from their Helm charts: Vault, PostgreSQL, RustFS. Local kind environment only. |
 | `platform/observability/` | The telemetry pipeline from `docs/observability_design.md` with a local backend: an OpenTelemetry Collector DaemonSet exporting to single-instance Mimir, Loki, and Tempo, and Grafana over all three. Included by `platform/`. |
 | `base/` | The `hardy-bpa` application, configured to work as-is against `platform/`. |
@@ -25,12 +26,16 @@ Run every command below from this directory.
 
 ## 0. Prepare the cluster and local secrets
 
-Create a `kind` cluster; it provides the `standard` storage class used by the platform volumes:
+Create the `kind` Docker network with a fixed subnet, unless it already exists, then the `kind` cluster, which joins it. The MetalLB pool, `172.18.255.200-172.18.255.210`, lies inside this subnet, and the BPA's load balancer IP, `172.18.255.200`, is reachable from this machine only. The cluster provides the `standard` storage class used by the platform volumes:
 
 ```bash
+docker network inspect kind --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' ||
+  docker network create --subnet 172.18.0.0/16 kind
 kind create cluster --name hardy
 kubectl get storageclass standard
 ```
+
+The first command prints the subnets of an existing `kind` network, which `kind delete cluster` leaves in place. If none of them is `172.18.0.0/16`, the BPA's Service never gets its IP: delete the cluster and the network with `kind delete cluster --name hardy` and `docker network rm kind`, then run the block again.
 
 Create the Git-ignored `.secrets/` directory with the credentials the setup steps load into Vault:
 
@@ -57,21 +62,13 @@ cp ../bpa-server/examples/keys.jwks .secrets/keys.jwks
 
 ## 1. Install the operators
 
-Install External Secrets Operator, cert-manager, and trust-manager, in that order, before the stack. Each webhook rejects its objects until it is running, and trust-manager's webhook certificate comes from cert-manager, so wait for each one to be available:
+Install External Secrets Operator, cert-manager, trust-manager, and MetalLB before the stack; each webhook rejects its objects until it is running. The script installs them in parallel and waits for each to be available, except trust-manager, which waits for cert-manager because its chart holds a cert-manager `Certificate` for its webhook. Each line of output is labelled with its install job:
 
 ```bash
-kubectl kustomize --enable-helm platform/external-secrets | kubectl apply --server-side -f -
-kubectl wait --for=condition=Available deployment --all \
-  --selector=app.kubernetes.io/instance=external-secrets --timeout=180s
-kubectl kustomize --enable-helm platform/cert-manager | kubectl apply --server-side -f -
-kubectl wait --for=condition=Available deployment --all \
-  --selector=app.kubernetes.io/instance=cert-manager --timeout=180s
-kubectl kustomize --enable-helm platform/trust-manager | kubectl apply --server-side -f -
-kubectl wait --for=condition=Available deployment --all \
-  --selector=app.kubernetes.io/instance=trust-manager --timeout=180s
+./scripts/main.sh operators
 ```
 
-This is needed once per cluster; re-run it only to upgrade an operator.
+This is needed once per cluster; re-run it only to upgrade an operator. The operator list is `OPERATORS` in `scripts/commands/dev.sh`.
 
 ## 2. Deploy the stack
 
@@ -83,7 +80,9 @@ kubectl kustomize --enable-helm overlays/dev-fullstack | kubectl apply --server-
 
 The `SecretStore` and the `Issuer` stay not ready, and the Hardy Pod waits for its Secrets, certificate, and trust bundle, until Vault is configured in step 3; the operators and the kubelet retry on their own, so nothing needs re-applying.
 
-A stack deployed before TLS was added needs two objects recreated once, because the fields involved are immutable: `kubectl delete service hardy-bpa` (its cluster IP becomes fixed) and `kubectl delete pod tools` (it gains a volume). Then apply again.
+A stack deployed before the public load balancer Service was added needs `kubectl delete service hardy-bpa` once, because its cluster IP is no longer fixed and the field is immutable. Apply again, then run `./scripts/main.sh restart` so the BPA loads the certificate reissued for the load balancer IP.
+
+A stack deployed before TLS was added needs `kubectl delete pod tools` once, because it gains a volume and Pod volumes are immutable. Then apply again.
 
 To inspect the rendered manifests instead, write them to a file:
 
@@ -99,6 +98,17 @@ kubectl kustomize --enable-helm overlays/dev-fullstack > rendered.yaml
 ./scripts/main.sh setup
 ./scripts/main.sh check
 ```
+
+Then ping the BPA's echo service from this machine, through its load balancer IP, as an external peer would; `bp` verifies the BPA certificate against the Vault root CA:
+
+```bash
+mkdir -p hardy-trust
+./scripts/main.sh ca > hardy-trust/hardy-root.crt
+cargo build --release -p hardy-tools
+../target/release/bp ping --tls-ca hardy-trust ipn:1.7 172.18.255.200:4556
+```
+
+Replies mean the whole path works: MetalLB, the Service, TLS with the Vault-issued certificate, and the BPA. If the ping fails, see [Reaching the BPA from this machine](#reaching-the-bpa-from-this-machine).
 
 Setup configures Vault, RustFS, and PostgreSQL and waits for the observability stack, all in parallel, then waits for the Hardy BPA. Every step is skipped when already done, so `setup` can be re-run at any time, for example to unseal Vault after its Pod restarts. `check` runs every assertion and reports all failures at once. Append service names to act on some services only, for example `./scripts/main.sh check vault hardy`.
 
@@ -131,11 +141,12 @@ The Hardy telemetry checks pass once the BPA has run for a minute, its metric ex
 
 | Command | Does |
 |---------|------|
+| `operators [delete]` | Installs External Secrets Operator, cert-manager, trust-manager, and MetalLB in parallel, trust-manager after cert-manager, waiting for each (step 1). With `delete`, removes them in reverse order, with their CRDs. |
 | `deploy`, `render [file]`, `delete` | Render `overlays/dev-fullstack` with `--enable-helm` and apply it, write it to a file, or delete it. Set `OVERLAY` to use another overlay. |
 | `status` | Lists the Pods, Services, SecretStores, and ExternalSecrets. |
 | `logs [args...]`, `restart` | Follows the BPA logs, or restarts the BPA and waits for the rollout. |
 | `shell`, `bp [args...]` | Opens a shell in the `tools` Pod, or runs the `bp` CLI there. |
-| `ping [args...]` | Looks up the cluster IP and `tcpcl` port of the `hardy-bpa` Service and runs `bp ping` over TLS from the `tools` Pod against the BPA's built-in echo service, `ipn:1.7`, verifying the BPA certificate against `hardy-dtn-trust`. Extra arguments go to `bp ping` and replace the default `-c 5`. |
+| `ping [args...]` | Looks up the load balancer IP and `tcpcl` port of the `hardy-bpa-tcpcl-public` Service and runs `bp ping` over TLS from the `tools` Pod against the BPA's built-in echo service, `ipn:1.7`, verifying the BPA certificate against `hardy-dtn-trust`. From a Pod, kube-proxy delivers load balancer traffic on the node, so this checks the certificate and port for the public IP, not reachability from outside; the `bp ping` in "Reaching the BPA from this machine" checks that. Extra arguments go to `bp ping` and replace the default `-c 5`. |
 | `ca` | Prints the Vault root CA certificate and its SHA-256 fingerprint. |
 | `grafana`, `vault` | Port-forward Grafana to <http://localhost:3000> or Vault to <http://localhost:8200>. |
 
@@ -191,7 +202,7 @@ The BPA's TCPCLv4 listener refuses plaintext. It presents a certificate from a p
 | Vault `pki/` | Root CA, `Hardy Dev Root CA`, 10 years. Signs only the intermediate. |
 | Vault `pki_int/` | Intermediate CA, `Hardy Dev Intermediate CA`, 5 years. Its `hardy-dtn` role is the issuance policy: names, ECDSA P-256 keys, server and client usages, 90 days at most. |
 | `Issuer` `vault-pki` | cert-manager's access to `pki_int/sign/hardy-dtn`. |
-| `Certificate` `hardy-bpa` | The BPA identity: the `hardy-bpa` Service names and its fixed cluster IP, `10.96.45.56`. cert-manager writes it with a new key to the `hardy-bpa-tls` Secret: `tls.crt` holds the leaf and the intermediate, `tls.key` the key, `ca.crt` the root. |
+| `Certificate` `hardy-bpa` | The BPA identity: the `hardy-bpa` Service names and the load balancer IP of the `hardy-bpa-tcpcl-public` Service, `172.18.255.200`, copied from the Service by `base/kustomization.yaml`. cert-manager writes it with a new key to the `hardy-bpa-tls` Secret: `tls.crt` holds the leaf and the intermediate, `tls.key` the key, `ca.crt` the root. |
 | `Bundle` `hardy-dtn-trust` | trust-manager copies the root into the `hardy-dtn-trust` ConfigMap, mounted as the BPA's `ca-certs` and in the `tools` Pod. |
 
 The BPA does not reload renewed certificates yet, so the certificate lasts 90 days, is renewed 30 days before expiry, and the renewal takes effect on `./scripts/main.sh restart`.
@@ -209,6 +220,14 @@ kubectl get secret hardy-bpa-tls --output=jsonpath='{.data.tls\.crt}' | base64 -
   openssl x509 -noout -subject -issuer -dates -ext subjectAltName,extendedKeyUsage
 ```
 
+## Reaching the BPA from this machine
+
+The `hardy-bpa-tcpcl-public` Service is a `type: LoadBalancer` Service, as on GKE. MetalLB gives it `172.18.255.200` and answers ARP for it on the `kind` Docker network, and kube-proxy on the node forwards TCP port 4556 to the BPA, which terminates TLS. The address is reachable from this machine and its containers only. The production overlay keeps the same Service and sets a reserved GKE static IP instead.
+
+The `bp ping` in step 3 takes the path an external peer takes. It needs only the Vault root CA, to verify the BPA certificate, whose IP SAN is `172.18.255.200`; the BPA accepts dialers without a client certificate (`client-auth: optional`). `--tls-ca` takes a directory of CA certificates, and `main.sh ca` writes the root to stdout and its SHA-256 fingerprint to stderr. `ipn:1.7` is the BPA's built-in echo service. Extra `bp ping` options, such as `-c 20 -i 200ms -s 4096`, go before the EID.
+
+If the ping times out, `kubectl get service hardy-bpa-tcpcl-public` must show `EXTERNAL-IP` `172.18.255.200`, and `ip neigh show 172.18.255.200` must list the kind node's MAC address; otherwise the MetalLB speaker is not announcing the IP, and `kubectl logs daemonset/metallb-speaker` says why. If TLS fails, the certificate must name `172.18.255.200`: inspect it with the `openssl` command in the TLS section; a certificate issued before the load balancer Service existed names the old cluster IP until it is reissued and the BPA restarts.
+
 ## Local access
 
 ```bash
@@ -225,12 +244,15 @@ Delete the stack:
 
 ```bash
 kubectl kustomize --enable-helm overlays/dev-fullstack | kubectl delete --ignore-not-found -f -
+kubectl kustomize --enable-helm platform/metallb | kubectl delete --ignore-not-found -f -
 kubectl kustomize --enable-helm platform/trust-manager | kubectl delete --ignore-not-found -f -
 kubectl kustomize --enable-helm platform/cert-manager | kubectl delete --ignore-not-found -f -
 kubectl kustomize --enable-helm platform/external-secrets | kubectl delete --ignore-not-found -f -
 ```
 
-Deleting an operator also deletes its CRDs, and with them every object of those kinds in the cluster: `SecretStore` and `ExternalSecret`, `Issuer` and `Certificate`, or `Bundle`.
+`./scripts/main.sh delete` followed by `./scripts/main.sh operators delete` runs the same commands.
+
+Deleting an operator also deletes its CRDs, and with them every object of those kinds in the cluster: `SecretStore` and `ExternalSecret`, `Issuer` and `Certificate`, `Bundle`, or `IPAddressPool` and `L2Advertisement`.
 
 The Vault, PostgreSQL, RustFS, Mimir, Loki, and Tempo StatefulSets keep their PersistentVolumeClaims. To also wipe their data, delete the claims; kind's `standard` storage class then deletes the volumes:
 

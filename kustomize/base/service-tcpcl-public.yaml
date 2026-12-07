@@ -1,0 +1,25 @@
+# The BPA's TCPCLv4 address for peers outside the cluster. TCPCLv4 negotiates
+# TLS after the plaintext contact header exchange (RFC 9174 section 4.4), so
+# the load balancer passes TCP through and the BPA terminates TLS itself.
+# Peers verify the IP they dial: kustomization.yaml copies loadBalancerIP into
+# the Certificate. Locally the IP comes from MetalLB's pool
+# (../platform/metallb-pool.yaml); the production overlay sets a GKE static
+# IP.
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: hardy-bpa
+  name: hardy-bpa-tcpcl-public
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 172.18.255.200
+  # Keeps the peer's source address.
+  externalTrafficPolicy: Local
+  ports:
+    - name: tcpcl
+      port: 4556
+      protocol: TCP
+      targetPort: tcpcl
+  selector:
+    app: hardy-bpa

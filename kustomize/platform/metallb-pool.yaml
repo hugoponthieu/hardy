@@ -1,0 +1,18 @@
+# Load balancer IPs MetalLB hands out: the top of the pinned kind subnet,
+# 172.18.0.0/16, clear of the container IPs Docker assigns from the bottom.
+# The VM reaches them over the kind Docker bridge.
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: local-pool
+spec:
+  addresses:
+    - 172.18.255.200-172.18.255.210
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: local-l2
+spec:
+  ipAddressPools:
+    - local-pool

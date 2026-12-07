@@ -9,6 +9,7 @@ HARDY_ISSUER=vault-pki
 HARDY_CERTIFICATE=hardy-bpa
 HARDY_TLS_SECRET=hardy-bpa-tls
 HARDY_TRUST_BUNDLE=hardy-dtn-trust
+HARDY_PUBLIC_SERVICE=hardy-bpa-tcpcl-public
 
 # --- Setup --------------------------------------------------------------------
 
@@ -96,6 +97,7 @@ hardy_check() {
   check "Deployment ${HARDY_DEPLOYMENT} available" condition_true "deployment/${HARDY_DEPLOYMENT}" Available
   check "Hardy BPA Pods ready" pods_ready "$HARDY_SELECTOR"
   check "Hardy BPA containers never restarted" pods_never_restarted "$HARDY_SELECTOR"
+  check "Service ${HARDY_PUBLIC_SERVICE} has its requested load balancer IP" hardy_public_ip_assigned
   return "$CHECK_FAILED"
 }
 
@@ -106,6 +108,15 @@ hardy_ca_is_vault_root() {
     base64 --decode | openssl x509 -noout -fingerprint -sha256)
   root_fingerprint=$(vault_pki_root_certificate | openssl x509 -noout -fingerprint -sha256)
   [[ -n $secret_fingerprint && $secret_fingerprint == "$root_fingerprint" ]]
+}
+
+# Succeeds when the public Service's load balancer IP is the one it requested, the IP the BPA certificate names.
+hardy_public_ip_assigned() {
+  local requested assigned
+  requested=$(k get service "$HARDY_PUBLIC_SERVICE" --output=jsonpath='{.spec.loadBalancerIP}')
+  assigned=$(k get service "$HARDY_PUBLIC_SERVICE" --output=jsonpath='{.status.loadBalancer.ingress[0].ip}')
+  [[ -n $assigned && $assigned == "$requested" ]] ||
+    { printf 'requested %s, assigned %s\n' "$requested" "${assigned:-none}"; return 1; }
 }
 
 # --- Teardown -----------------------------------------------------------------

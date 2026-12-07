@@ -12,6 +12,21 @@ resources:
   - trust-bundle.yaml
   - deployment.yaml
   - service.yaml
+  - service-tcpcl-public.yaml
+
+# Peers verify the IP they dial, so the Certificate carries the public
+# Service's load balancer IP.
+replacements:
+  - source:
+      kind: Service
+      name: hardy-bpa-tcpcl-public
+      fieldPath: spec.loadBalancerIP
+    targets:
+      - select:
+          kind: Certificate
+          name: hardy-bpa
+        fieldPaths:
+          - spec.ipAddresses.0
 
 configMapGenerator:
   - name: hardy-bpa

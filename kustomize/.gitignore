@@ -1,3 +1,4 @@
 .secrets/
 rendered.yaml
 charts/
+hardy-trust/

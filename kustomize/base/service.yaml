@@ -5,9 +5,6 @@ metadata:
     app: hardy-bpa
   name: hardy-bpa
 spec:
-  # Fixed so the address is in the BPA certificate (certificate.yaml);
-  # inside kind's default Service range, 10.96.0.0/16.
-  clusterIP: 10.96.45.56
   ports:
     - name: grpc
       port: 50051

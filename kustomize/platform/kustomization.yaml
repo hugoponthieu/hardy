@@ -35,3 +35,5 @@ helmCharts:
 # Tempo, and Grafana.
 resources:
   - observability
+  # MetalLB's pool; MetalLB itself lives in ./metallb and is applied first.
+  - metallb-pool.yaml
