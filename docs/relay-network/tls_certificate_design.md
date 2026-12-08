@@ -54,7 +54,7 @@ flowchart LR
 | Alert routing for certificate alerts | `a5a-grafana` / alerting | SRE |
 | `Issuer`, `Certificate`, `Bundle`, `LoadBalancer` Service, mounts | `a5a-hardy` chart | Hardy team |
 | Partner root CAs and partner agreements | `a5a-hardy` chart values | Hardy team |
-| TLS reload, metrics, PostgreSQL TLS in Hardy | Hardy repo ([reload plan](../tcpclv4/docs/tls_reload_plan.md)) | Hardy team |
+| TLS reload, metrics, PostgreSQL TLS in Hardy | Hardy repo ([reload plan](../../tcpclv4/docs/tls_reload_plan.md)) | Hardy team |
 
 ## Certificate lifecycle
 
@@ -85,4 +85,4 @@ flowchart LR
 - Platform: [`a5a-cert-manager`](https://gitlab.com/aalyria/iac/infravend-helm/-/tree/main/charts/a5a-cert-manager), [per-app Gateway convention](https://gitlab.com/aalyria/iac/infravend-helm/-/blob/main/docs/per-app-gateway-ingress.md), [`a5a-istio`](https://gitlab.com/aalyria/iac/infravend-helm/-/blob/main/charts/a5a-istio/README.md), [`cluster-trust-bundle`](https://gitlab.com/aalyria/iac/iac/-/tree/main/modules/cluster-trust-bundle).
 - [RFC 9174](https://datatracker.ietf.org/doc/html/rfc9174) Section 4 (contact header, TLS, certificate profile).
 - [cert-manager](https://cert-manager.io/docs/), [trust-manager](https://cert-manager.io/docs/trust/trust-manager/), [google-cas-issuer](https://github.com/jetstack/google-cas-issuer), [Google CAS](https://cloud.google.com/certificate-authority-service/docs).
-- Hardy: [TCPCLv4 design](../tcpclv4/docs/design.md), [TLS reload plan](../tcpclv4/docs/tls_reload_plan.md), [Portable Secret Management](./secret_management.md).
+- Hardy: [TCPCLv4 design](../../tcpclv4/docs/design.md), [TLS reload plan](../../tcpclv4/docs/tls_reload_plan.md), [Portable Secret Management](./secret_management.md), [Public Endpoint for Hardy BPA](./bpa_endpoint_design.md).

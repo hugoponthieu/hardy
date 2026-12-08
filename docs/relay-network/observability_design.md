@@ -260,7 +260,7 @@ Add a gateway when Hardy runs more than one replica and tail sampling is still r
 
 ## Sources
 
-- [Hardy OpenTelemetry design](../otel/docs/design.md) and [`hardy_otel::init()`](../otel/src/lib.rs) describe the current three-signal OTLP integration, the `instrument` feature, and the per-bundle tracing intent.
+- [Hardy OpenTelemetry design](../../otel/docs/design.md) and [`hardy_otel::init()`](../../otel/src/lib.rs) describe the current three-signal OTLP integration, the `instrument` feature, and the per-bundle tracing intent.
 - [Kubernetes logging architecture](https://kubernetes.io/docs/concepts/cluster-administration/logging/) documents CRI log capture, rotation, node agents, sidecars, and direct application push.
 - [Kubernetes probes](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/) document native gRPC and TCP probes.
 - [OpenTelemetry Collector components for Kubernetes](https://opentelemetry.io/docs/platforms/kubernetes/collector/components/) documents the `filelog`, `kubeletstats`, `k8s_cluster`, `k8sobjects`, and `k8sattributes` components and their deployment patterns.
